@@ -27,10 +27,6 @@ def get_llm() -> ChatGoogleGenerativeAI:
     )
 
 
-# ---------------------------------------------------------------------------
-# Phase 2 Nodes: Intake -> Clarity Check -> Optional HITL Pause
-# ---------------------------------------------------------------------------
-
 def intake_node(state: GraphState) -> dict[str, Any]:
     """Normalize incoming hiring request fields and initialize defaults."""
     return {

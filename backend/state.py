@@ -100,7 +100,7 @@ class MarketBrief(BaseModel):
 # ---------------------------------------------------------------------------
 # LangGraph Typed State Schema
 # ---------------------------------------------------------------------------
-
+# all fields are optional 
 class GraphState(TypedDict, total=False):
     """
     Explicit typed state passed through every node in the LangGraph StateGraph.
@@ -151,7 +151,7 @@ class GraphState(TypedDict, total=False):
     market_brief: dict[str, Any]
     brief_markdown: str
 
-    # Transparency & graceful error tracking
+    # Transparency & error tracking
     assumptions: list[str]
     errors: list[str]
 
