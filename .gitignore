@@ -1,0 +1,29 @@
+# Environment & secrets
+.env
+backend/.env
+frontend/.env
+*.local
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+
+# Node / Vite
+node_modules/
+frontend/dist/
+npm-debug.log*
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Never commit assessment PDFs
+*.pdf
+
