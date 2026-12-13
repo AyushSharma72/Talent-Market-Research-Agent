@@ -1,12 +1,14 @@
 import json
 import os
+import statistics
 import time
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
 from langchain_core.tools import tool
 
-ADZUNA_BASE_URL = os.getenv("ADZUNA_BASE_URL", "")
+ADZUNA_BASE_URL = os.getenv("ADZUNA_BASE_URL", "https://api.adzuna.com/v1/api/jobs")
 
 COUNTRY_CURRENCY: dict[str, str] = {
     "us": "USD",
@@ -92,13 +94,13 @@ def fetch_adzuna_jobs(
             if days_old:
                 params["max_days_old"] = max(1, min(int(days_old), 90))
 
-            # Simple retry for transient rate limits / timeouts
+            # Simple retry 
             response = None
             for attempt in range(2):
                 try:
                     response = client.get(url, params=params)
                     if response.status_code == 429 and attempt == 0:
-                        time.sleep(1.5)
+                        time.sleep(2) # wait before making another request 
                         continue
                     break
                 except httpx.TimeoutException:
@@ -186,3 +188,174 @@ def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
         unique.append(p)
 
     return unique
+
+
+def _percentile(sorted_vals: list[float], pct: float) -> float:
+    """Linear-interpolated percentile for small or large lists."""
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    k = (len(sorted_vals) - 1) * pct
+    f = int(k)
+    c = min(f + 1, len(sorted_vals) - 1)
+    d = k - f
+    return sorted_vals[f] + d * (sorted_vals[c] - sorted_vals[f])
+
+
+def compute_compensation_stats(
+    postings: list[dict[str, Any]],
+    country_code: str = "us",
+) -> dict[str, Any]:
+    """Compute annual salary stats (median, middle 50%, disclosed share) in one currency."""
+    cc = normalize_country_code(country_code)
+    currency = COUNTRY_CURRENCY.get(cc, "USD")
+    total = len(postings)
+    annual_midpoints: list[float] = []
+    hourly_converted = 0
+    predicted_count = 0
+    notes: list[str] = []
+
+    for p in postings:
+        s_min = p.get("salary_min")
+        s_max = p.get("salary_max")
+        if p.get("salary_is_predicted"):
+            predicted_count += 1
+        if s_min is None and s_max is None:
+            continue
+        try:
+            low = float(s_min) if s_min is not None else float(s_max)
+            high = float(s_max) if s_max is not None else float(s_min)
+        except (TypeError, ValueError):
+            continue
+        mid = (low + high) / 2.0
+        if mid <= 0:
+            continue
+
+        # Likely hourly rate heuristic for currencies where annual pay >> 250
+        if cc in {"us", "gb", "ca", "au", "de", "fr", "nl", "sg", "nz", "ch"} and mid < 250:
+            mid *= 2080
+            hourly_converted += 1
+
+        annual_midpoints.append(mid)
+
+    disclosed_count = len(annual_midpoints)
+    disclosed_pct = round((disclosed_count / total) * 100, 1) if total > 0 else 0.0
+
+    if hourly_converted:
+        notes.append(f"Converted {hourly_converted} likely hourly salary posting(s) to annual (x2,080 hours).")
+    if predicted_count:
+        notes.append(f"{predicted_count} posting(s) include Adzuna-predicted salaries.")
+
+    if not annual_midpoints:
+        notes.append("No usable salary figures were disclosed in the gathered postings.")
+        return {
+            "currency": currency,
+            "period": "annual",
+            "total_postings": total,
+            "disclosed_count": 0,
+            "disclosed_pct": 0.0,
+            "min": None,
+            "p25": None,
+            "median": None,
+            "p75": None,
+            "max": None,
+            "notes": notes,
+        }
+
+    annual_midpoints.sort()
+    return {
+        "currency": currency,
+        "period": "annual",
+        "total_postings": total,
+        "disclosed_count": disclosed_count,
+        "disclosed_pct": disclosed_pct,
+        "min": round(annual_midpoints[0]),
+        "p25": round(_percentile(annual_midpoints, 0.25)),
+        "median": round(statistics.median(annual_midpoints)),
+        "p75": round(_percentile(annual_midpoints, 0.75)),
+        "max": round(annual_midpoints[-1]),
+        "notes": notes,
+    }
+
+
+def compute_recency_stats(postings: list[dict[str, Any]]) -> dict[str, int]:
+    """Bucket postings by age so demand insights are grounded in exact dates."""
+    now = datetime.now(timezone.utc)
+    buckets = {"last_7_days": 0, "days_8_to_30": 0, "older_than_30_days": 0, "unknown_date": 0}
+    for p in postings:
+        raw = p.get("created") or ""
+        if not raw:
+            buckets["unknown_date"] += 1
+            continue
+        try:
+            age_days = (now - datetime.fromisoformat(raw.replace("Z", "+00:00"))).days
+            if age_days <= 7:
+                buckets["last_7_days"] += 1
+            elif age_days <= 30:
+                buckets["days_8_to_30"] += 1
+            else:
+                buckets["older_than_30_days"] += 1
+        except ValueError:
+            buckets["unknown_date"] += 1
+    return buckets
+
+
+def render_brief_markdown(brief: dict[str, Any]) -> str:
+    """Render a structured MarketBrief dictionary into clean, CSM-ready Markdown."""
+    role = brief.get("role", "Role")
+    location = brief.get("location", "Location")
+    outlook = brief.get("hiring_outlook", "Unknown")
+    outlook_reason = brief.get("outlook_reason", "")
+    summary = brief.get("summary", "")
+    insights = brief.get("insights", [])
+    recs = brief.get("recommendations", {})
+    notes = brief.get("run_notes", {})
+
+    lines = [
+        f"# Talent Market Brief: {role} — {location}",
+        "",
+        f"**Hiring Outlook:** **{outlook}** — {outlook_reason}",
+        "",
+        "## Summary",
+        summary,
+        "",
+        "## Key Insights",
+    ]
+
+    for ins in insights:
+        dim = ins.get("dimension", "General")
+        conf = ins.get("confidence", "Low")
+        count = ins.get("posting_count", 0)
+        finding = ins.get("finding", "")
+        lines.append(f"- **[{dim}]** ({conf} confidence, n={count}): {finding}")
+
+    lines.extend([
+        "",
+        "## Recommendations",
+        f"- **Suggested Job Title:** {recs.get('suggested_job_title', 'N/A')}",
+        f"- **Salary Band:** {recs.get('salary_band', 'N/A')}",
+        f"- **Top Skills to Lead JD:** {', '.join(recs.get('top_skills_for_jd', [])) or 'N/A'}",
+        "",
+        "## Run Notes",
+        f"- **Postings Analysed:** {notes.get('postings_analysed', 0)}",
+        f"- **Search Retries Used:** {notes.get('retries_used', 0)} / 2",
+    ])
+
+    questions = notes.get("questions_asked") or []
+    answers = notes.get("answers_given") or ""
+    if questions:
+        lines.append("- **Clarifying Questions Asked:**")
+        for q in questions:
+            lines.append(f"  - {q}")
+        lines.append(f"- **User Answers:** {answers or '(none provided)'}")
+    else:
+        lines.append("- **Clarifying Questions Asked:** None (request was clear)")
+
+    assumptions = notes.get("assumptions") or []
+    if assumptions:
+        lines.append("- **Assumptions & Caveats:**")
+        for a in assumptions:
+            lines.append(f"  - {a}")
+
+    return "\n".join(lines).strip() + "\n"
