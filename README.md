@@ -2,6 +2,8 @@
 
 A human-in-the-loop AI agent built with **LangGraph**, **LangChain**, **Gemini**, and the **Adzuna Jobs API** that turns a hiring request into an evidence-backed talent market brief (JSON + Markdown).
 
+**Live Demo:** https://talent-market-research.vercel.app/
+
 Built as a clean, minimal full-stack app:
 - **Backend:** Python, LangGraph `StateGraph`, LangChain (`langchain-google-genai`), FastAPI, Pydantic
 - **Frontend:** Minimal Vite + React single-page UI supporting the clarifying pause
@@ -10,7 +12,17 @@ Built as a clean, minimal full-stack app:
 
 ## Graph Architecture
 
-![Talent Market Scout Graph Architecture](./architecture.png)
+![Talent Market Scout Graph Architecture](./Images/architecture.png)
+
+---
+
+## Screenshots
+
+### Agent Searching
+![Agent Searching Live Postings](./Images/image.png)
+
+### Generated Market Brief Report
+![Full Talent Market Brief Report](./Images/report.png)
 
 ---
 
@@ -26,14 +38,14 @@ GEMINI_MODEL=gemini-2.5-flash
 ADZUNA_APP_ID=your_adzuna_app_id_here
 ADZUNA_APP_KEY=your_adzuna_app_key_here
 
-MIN_POSTINGS_TARGET=15
+MIN_POSTINGS_TARGET=20
 ```
 
 ### 2. Backend
 ```bash
 cd backend
 python -m venv .venv
-.venv\Scripts\activate      # Windows (or: source .venv/bin/activate on macOS/Linux)
+.venv\Scripts\activate      
 pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```

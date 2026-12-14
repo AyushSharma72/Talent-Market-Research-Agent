@@ -3,11 +3,16 @@ import os
 import uuid
 from typing import Any, Optional
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
 from pydantic import BaseModel, Field
+
+# Load backend/.env first, then fall back to repo root .env if present
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+load_dotenv()
 
 from graph import build_graph
 
@@ -16,10 +21,10 @@ logger = logging.getLogger(__name__)
 app = FastAPI(title="Talent Market Scout Agent API", version="1.0.0")
 
 # Read comma-separated allowed origins from CORS_ORIGINS for deployment
-_default_origins = "http://localhost:5173,http://127.0.0.1:5173"
+
 allowed_origins = [
     origin.strip()
-    for origin in os.getenv("CORS_ORIGINS", _default_origins).split(",")
+    for origin in os.getenv("CORS_ORIGINS").split(",")
     if origin.strip()
 ]
 
@@ -146,3 +151,10 @@ def resume_scout(req: ResumeRequest) -> dict[str, Any]:
             status_code=500,
             detail="We couldn't resume your market brief right now. Please try again or start a new search.",
         )
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True)
