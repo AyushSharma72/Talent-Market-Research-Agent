@@ -2,7 +2,7 @@
 
 A human-in-the-loop AI agent built with **LangGraph**, **LangChain**, **Gemini**, and the **Adzuna Jobs API** that turns a hiring request into an evidence-backed talent market brief (JSON + Markdown).
 
-**Live Demo:** https://talent-market-research.vercel.app/
+**Live Demo:** https://talent-market-research.vercel.app
 
 Built as a clean, minimal full-stack app:
 - **Backend:** Python, LangGraph `StateGraph`, LangChain (`langchain-google-genai`), FastAPI, Pydantic
