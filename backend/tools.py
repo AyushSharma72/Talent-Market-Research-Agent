@@ -33,12 +33,14 @@ COUNTRY_CURRENCY: dict[str, str] = {
 }
 
 
+# Validates a 2-letter Adzuna country code and falls back to 'us' if unsupported.
 def normalize_country_code(code: str) -> str:
     """Ensure country code is a valid 2-letter Adzuna code; default to 'us'."""
     c = (code or "").strip().lower()
     return c if c in COUNTRY_CURRENCY else "us"
 
 
+# LangChain tool that queries the Adzuna Jobs API with retry and error handling.
 @tool
 def fetch_adzuna_jobs(
     query: str,
@@ -165,6 +167,7 @@ def fetch_adzuna_jobs(
     })
 
 
+# Removes duplicate job postings by ID or normalized (title, company, location).
 def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Remove duplicate postings by Adzuna ID or normalized (title, company, location)."""
     seen_ids: set[str] = set()
@@ -190,6 +193,7 @@ def dedupe_postings(postings: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return unique
 
 
+# Calculates a linear-interpolated percentile value from a sorted list of numbers.
 def _percentile(sorted_vals: list[float], pct: float) -> float:
     """Linear-interpolated percentile for small or large lists."""
     if not sorted_vals:
@@ -203,18 +207,27 @@ def _percentile(sorted_vals: list[float], pct: float) -> float:
     return sorted_vals[f] + d * (sorted_vals[c] - sorted_vals[f])
 
 
+# Computes annual salary range, median, quartiles, and disclosure rate in one currency.
 def compute_compensation_stats(
     postings: list[dict[str, Any]],
     country_code: str = "us",
+    requested_currency: str | None = None,
 ) -> dict[str, Any]:
     """Compute annual salary stats (median, middle 50%, disclosed share) in one currency."""
     cc = normalize_country_code(country_code)
     currency = COUNTRY_CURRENCY.get(cc, "USD")
+    req_curr = (requested_currency or "").strip().upper() or None
     total = len(postings)
     annual_midpoints: list[float] = []
     hourly_converted = 0
     predicted_count = 0
     notes: list[str] = []
+
+    if req_curr and req_curr != currency:
+        notes.append(
+            f"Requested currency was {req_curr}, but source postings are reported in {currency}; "
+            f"figures are kept in {currency} without live FX conversion."
+        )
 
     for p in postings:
         s_min = p.get("salary_min")
@@ -251,6 +264,7 @@ def compute_compensation_stats(
         notes.append("No usable salary figures were disclosed in the gathered postings.")
         return {
             "currency": currency,
+            "requested_currency": req_curr,
             "period": "annual",
             "total_postings": total,
             "disclosed_count": 0,
@@ -266,6 +280,7 @@ def compute_compensation_stats(
     annual_midpoints.sort()
     return {
         "currency": currency,
+        "requested_currency": req_curr,
         "period": "annual",
         "total_postings": total,
         "disclosed_count": disclosed_count,
@@ -279,6 +294,7 @@ def compute_compensation_stats(
     }
 
 
+# Groups job postings into age buckets (last 7 days, 8-30 days, older, unknown).
 def compute_recency_stats(postings: list[dict[str, Any]]) -> dict[str, int]:
     """Bucket postings by age so demand insights are grounded in exact dates."""
     now = datetime.now(timezone.utc)
@@ -301,6 +317,7 @@ def compute_recency_stats(postings: list[dict[str, Any]]) -> dict[str, int]:
     return buckets
 
 
+# Formats the structured MarketBrief dictionary into readable client-ready Markdown.
 def render_brief_markdown(brief: dict[str, Any]) -> str:
     """Render a structured MarketBrief dictionary into clean, CSM-ready Markdown."""
     role = brief.get("role", "Role")
